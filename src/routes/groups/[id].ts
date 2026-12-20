@@ -5,8 +5,9 @@ import { groups, store } from '../../store';
 import { newId } from '../../sync';
 
 function view(group: () => Group, leave: () => void) {
-  const { id, members } = group();
-  const nameOf = (memberId: string) => members.find((m) => m.id === memberId)?.name ?? '?';
+  const { id } = group();
+  const members = () => group().members; // people can join while the page is open
+  const nameOf = (memberId: string) => members().find((m) => m.id === memberId)?.name ?? '?';
   const expenses = () => group().expenses;
   const balance = () => balances(group());
   const newestFirst = computed(() => [...expenses()].reverse());
@@ -40,16 +41,26 @@ function view(group: () => Group, leave: () => void) {
       value: '',
       validators: [(c) => (parseAmount(c.value) > 0 && parseAmount(c.value) <= 1e11) || 'Enter an amount like 12.50'],
     },
-    paidBy: members[0].id,
+    paidBy: members()[0].id,
   });
-  const splitWith = signal(members.map((m) => m.id));
-  const toggle = (memberId: string) =>
-    splitWith.update((list) => (list.includes(memberId) ? list.filter((x) => x !== memberId) : [...list, memberId]));
+  // null: everyone, including people added later
+  const chosen = signal<string[] | null>(null);
+  const splitWith = () => chosen() ?? members().map((m) => m.id);
+  const toggle = (memberId: string) => {
+    const list = splitWith();
+    chosen.set(list.includes(memberId) ? list.filter((x) => x !== memberId) : [...list, memberId]);
+  };
+
+  const addMember = async () => {
+    const taken = (name: string) => members().some((m) => m.name.toLowerCase() === name.toLowerCase());
+    const name = await askText('New member name', '', (v) => (taken(v) ? 'That name is already in the group' : ''));
+    if (name) store.change(`groups/${id}/members`, 'POST', { id: newId(), name });
+  };
 
   const fill = (e: Expense | null) => {
     editing.set(e);
     form.reset();
-    splitWith.set(e ? e.splitWith : members.map((m) => m.id));
+    chosen.set(e ? e.splitWith : null);
     if (!e) return;
     form.fields.description.set(e.description);
     form.fields.amount.set(format(e.amount));
@@ -89,12 +100,13 @@ function view(group: () => Group, leave: () => void) {
     <section class="card">
     <h2>Balances</h2>
     <ul class="rows">
-      ${members.map((m) => {
-        const cents = () => balance().get(m.id)!;
+      ${For(members, (m) => m.id, (m) => {
+        const cents = () => balance().get(m.id) ?? 0;
         return html`<li><span class="grow">${m.name}</span><strong class=${() => (cents() < 0 ? 'owes' : 'gets')}>${() =>
           cents() === 0 ? 'settled up' : `${cents() > 0 ? 'gets back' : 'owes'} ${format(Math.abs(cents()))}`}</strong></li>`;
       })}
     </ul>
+    <button type="button" class="ghost" onclick=${addMember}>Add member</button>
     </section>
 
     <section class="card">
@@ -122,12 +134,12 @@ function view(group: () => Group, leave: () => void) {
       <p class="error" role="alert">${() => form.error('amount')}</p>
       <label ?hidden=${isPayment}>Paid by
         <select formControl=${form.fields.paidBy}>
-          ${members.map((m) => html`<option value=${m.id}>${m.name}</option>`)}
+          ${For(members, (m) => m.id, (m) => html`<option value=${m.id}>${m.name}</option>`)}
         </select>
       </label>
       <fieldset class="chips" ?hidden=${isPayment}>
         <legend>Split equally between</legend>
-        ${members.map((m) => html`<label class="check"><input type="checkbox" checked=${() => splitWith().includes(m.id)} onchange=${() => toggle(m.id)} /> ${m.name}</label>`)}
+        ${For(members, (m) => m.id, (m) => html`<label class="check"><input type="checkbox" checked=${() => splitWith().includes(m.id)} onchange=${() => toggle(m.id)} /> ${m.name}</label>`)}
       </fieldset>
       <button disabled=${() => !splitWith().length}>${() => (editing() ? 'Save changes' : 'Add expense')}</button>
       <button type="button" class="ghost" ?hidden=${() => !editing()} onclick=${() => (fill(null), tab.set('History'))}>Cancel</button>

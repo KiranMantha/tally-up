@@ -64,6 +64,10 @@ test('api saves to the json file and rejects bad input', async (t) => {
   assert.equal((await call(one, 'PUT', { ...expense, amount: -1 }))[0], 400);
   assert.equal((await call(`groups/${group.id}/expenses/nope`, 'PUT', expense))[0], 404);
   assert.equal((await call('groups/nope'))[0], 404);
+  const addMember = (id, name) => call('groups/g1/members', 'POST', { id, name });
+  assert.equal((await addMember('c', 'C'))[1].members.length, 3);
+  assert.equal((await addMember('c', 'C'))[1].members.length, 3); // a retry
+  assert.equal((await addMember('d', 'c'))[0], 400);
   assert.equal((await call('groups/g1', 'PUT', { name: ' Goa ' }))[1].name, 'Goa');
   assert.equal((await call('groups/g1', 'PUT', { name: ' ' }))[0], 400);
   assert.equal((await call('groups/g1', 'DELETE'))[0], 200);
@@ -109,6 +113,8 @@ test('edit, delete and restore apply on this device', () => {
   const run = (groups, method, body) => apply(groups, { id: 'o', path, method, body });
   let groups = [{ id: 'g1', expenses: [expense] }];
   assert.equal(apply(groups, { id: 'o', path: 'groups/g1', method: 'PUT', body: { name: 'Goa' } })[0].name, 'Goa');
+  const joined = apply([{ id: 'g1', members: [], expenses: [] }], { id: 'o', path: 'groups/g1/members', method: 'POST', body: { id: 'c', name: 'C' } });
+  assert.deepEqual([joined[0].members.length, joined[0].expenses.length], [1, 0]);
   groups = run(groups, 'DELETE');
   assert.equal(groups[0].expenses[0].deleted, true);
   groups = run(groups, 'PUT', { ...expense, amount: 2, deleted: false });

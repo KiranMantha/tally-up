@@ -114,6 +114,15 @@ export function api(storage: Storage) {
         }
         return send(201, created);
       }
+      if (route === 'POST groups/:g/members') {
+        const member = { id: isId(body.id), name: text(body.name) };
+        return send(200, await update(groupId, (group) => {
+          if (group.members.some((m) => m.id === member.id)) return group; // a retry
+          if (group.members.length >= 100) fail(400, 'Too many members');
+          if (group.members.some((m) => m.name.toLowerCase() === member.name.toLowerCase())) fail(400, 'Member names must be different');
+          return { ...group, members: [...group.members, member] };
+        }));
+      }
       if (route === 'POST groups/:g/expenses')
         return send(200, await update(groupId, (group) => {
           const expense = newExpense(body, group);

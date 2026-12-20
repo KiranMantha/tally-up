@@ -24,13 +24,15 @@ export async function ask(question: string, action = 'Delete'): Promise<boolean>
 }
 
 /** Asks for a line of text. Null when cancelled. */
-export async function askText(label: string, current: string): Promise<string | null> {
+export async function askText(label: string, current = '', check = (_value: string) => ''): Promise<string | null> {
   // Cancel is type="button" so that Enter in the field saves
   const { dialog, answer } = open(label, '<label><span></span><input required maxlength="100" pattern=".*\\S.*" /></label><div class="actions"><button type="button" class="ghost">Cancel</button><button class="ghost" value="yes">Save</button></div>');
   const input = dialog.querySelector('input')!;
   dialog.querySelector('span')!.textContent = label;
   dialog.querySelector('button')!.onclick = () => dialog.close();
   input.value = current;
+  // a message from check() blocks Save and is shown by the browser
+  input.oninput = () => input.setCustomValidity(check(input.value.trim()));
   dialog.showModal();
   input.select();
   return (await answer) === 'yes' ? input.value.trim() : null;

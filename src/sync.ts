@@ -1,6 +1,6 @@
-import type { Expense, Group } from './money';
+import type { Expense, Group, Member } from './money';
 
-export type Op = { id: string; path: string } & ({ method: 'POST' | 'PUT'; body: Group | Expense | Rename } | { method: 'DELETE' });
+export type Op = { id: string; path: string } & ({ method: 'POST' | 'PUT'; body: Group | Expense | Member | Rename } | { method: 'DELETE' });
 type Rename = Pick<Group, 'name'>;
 export type State = { groups: Group[]; outbox: Op[] };
 
@@ -9,7 +9,7 @@ export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16))
 
 /** Applies one change to the groups. Applying it twice has no further effect. */
 export function apply(groups: Group[], op: Op): Group[] {
-  const [, groupId, , expenseId] = op.path.split('/');
+  const [, groupId, kind, expenseId] = op.path.split('/');
   if (!groupId) {
     const group = (op as { body: Group }).body;
     return groups.some((g) => g.id === group.id) ? groups : [...groups, group];
@@ -18,6 +18,10 @@ export function apply(groups: Group[], op: Op): Group[] {
   return groups.map((g) => {
     if (g.id !== groupId) return g;
     if (op.method === 'PUT' && !expenseId) return { ...g, name: (op.body as Rename).name };
+    if (kind === 'members') {
+      const member = (op as { body: Member }).body;
+      return g.members.some((m) => m.id === member.id) ? g : { ...g, members: [...g.members, member] };
+    }
     const change = (to: Partial<Expense>) => ({ ...g, expenses: g.expenses.map((e) => (e.id === expenseId ? { ...e, ...to } : e)) });
     if (op.method === 'DELETE') return change({ deleted: true });
     if (op.method === 'PUT') return change(op.body as Expense);
@@ -77,7 +81,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>, onCha
     if (online && read().outbox.length) await sync();
   }
 
-  function change(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: Group | Expense | Rename) {
+  function change(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: Group | Expense | Member | Rename) {
     const state = read();
     const op = { id: newId(), path, method, body } as Op;
     write({ groups: apply(state.groups, op), outbox: [...state.outbox, op] });
