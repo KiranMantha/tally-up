@@ -1,5 +1,5 @@
 export type Member = { id: string; name: string };
-export type Expense = { id: string; description: string; amount: number; paidBy: string; splitWith: string[]; payment: boolean; date: string };
+export type Expense = { id: string; description: string; amount: number; paidBy: string; splitWith: string[]; payment: boolean; date: string; deleted?: boolean };
 export type Group = { id: string; name: string; members: Member[]; expenses: Expense[] };
 
 // All amounts are integer cents.
@@ -11,7 +11,8 @@ export const parseAmount = (input: string) => (/^\d+(\.\d{1,2})?$/.test(input.tr
 export function balances({ members, expenses }: Group): Map<string, number> {
   const result = new Map(members.map((m) => [m.id, 0]));
   const add = (id: string, cents: number) => result.set(id, result.get(id)! + cents);
-  for (const { amount, paidBy, splitWith } of expenses) {
+  for (const { amount, paidBy, splitWith, deleted } of expenses) {
+    if (deleted) continue;
     add(paidBy, amount);
     // leftover cents go to the first people in the list
     splitWith.forEach((id, i) => add(id, -(Math.floor(amount / splitWith.length) + (i < amount % splitWith.length ? 1 : 0))));

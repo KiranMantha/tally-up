@@ -1,6 +1,6 @@
 // The whole backend: a Vercel function. It exists because the Blob token must never reach the browser.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { BlobPreconditionFailedError, get, list, put } from '@vercel/blob';
+import { BlobPreconditionFailedError, del, get, list, put } from '@vercel/blob';
 import type { Expense, Group } from '../src/money';
 
 export type Storage = {
@@ -8,6 +8,8 @@ export type Storage = {
   get(id: string): Found | null | Promise<Found | null>;
   /** Throws { conflict: true } if the group changed since that etag (null: it must not exist yet). */
   put(group: Group, etag: string | null): void | Promise<void>;
+  /** Deleting a missing group succeeds, so a change can be sent again safely. */
+  delete(id: string): void | Promise<void>;
 };
 type Found = { group: Group; etag: string };
 type Request = IncomingMessage & { body?: unknown };
@@ -40,7 +42,7 @@ function newExpense(body: Body, group: Group): Expense {
   if (!Array.isArray(splitWith) || !splitWith.length || !splitWith.every((id) => ids.has(id)) || new Set(splitWith).size !== splitWith.length)
     return fail(400, 'Choose who to split with');
   if (typeof date !== 'string' || Number.isNaN(Date.parse(date))) return fail(400, 'Bad date');
-  return { id: isId(body.id), description: text(body.description), amount, paidBy, splitWith, payment: body.payment === true, date };
+  return { id: isId(body.id), description: text(body.description), amount, paidBy, splitWith, payment: body.payment === true, date, ...(typeof body.deleted === 'boolean' && { deleted: body.deleted }) };
 }
 
 const checkSize = (raw: string) => (raw.length > 1e5 ? fail(413, 'Too large') : raw);
@@ -88,12 +90,16 @@ export function api(storage: Storage) {
       res.end(JSON.stringify(data));
     };
     try {
-      const body = req.method === 'POST' ? await readJson(req) : {};
+      const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req) : {};
       const route = `${req.method} ${[resource, groupId && ':g', sub, expenseId && ':e'].filter(Boolean).join('/')}`;
       if (groupId) isId(groupId); // it becomes part of the storage path
 
       if (route === 'GET groups') return send(200, await storage.list());
       if (route === 'GET groups/:g') return send(200, ((await storage.get(groupId)) ?? fail(404, 'Group not found')).group);
+      if (route === 'DELETE groups/:g') {
+        await storage.delete(groupId);
+        return send(200, {});
+      }
       if (route === 'POST groups') {
         const created = newGroup(body);
         try {
@@ -109,8 +115,15 @@ export function api(storage: Storage) {
           const expense = newExpense(body, group);
           return group.expenses.some((e) => e.id === expense.id) ? group : { ...group, expenses: [...group.expenses, expense] };
         }));
-      if (route === 'DELETE groups/:g/expenses/:e')
-        return send(200, await update(groupId, (group) => ({ ...group, expenses: group.expenses.filter((e) => e.id !== expenseId) })));
+      // deleting only marks an entry, so it can be restored
+      if (route === 'PUT groups/:g/expenses/:e' || route === 'DELETE groups/:g/expenses/:e')
+        return send(200, await update(groupId, (group) => {
+          const old = group.expenses.find((e) => e.id === expenseId);
+          if (!old && req.method === 'PUT') fail(404, 'Expense not found');
+          // an edit that says nothing about "deleted" leaves it as it was
+          const next = old && (req.method === 'PUT' ? { ...old, ...newExpense({ ...body, id: old.id }, group) } : { ...old, deleted: true });
+          return { ...group, expenses: group.expenses.map((e) => (e.id === expenseId ? next! : e)) };
+        }));
       fail(404, 'Not found');
     } catch (error) {
       const { status, message } = error as { status?: number; message: string };
@@ -144,6 +157,7 @@ const blobStore: Storage = {
     return groups;
   },
   get: (id) => read(`${DIR}${id}.json`),
+  delete: (id) => del(`${DIR}${id}.json`),
   async put(group, etag) {
     const pathname = `${DIR}${group.id}.json`;
     try {

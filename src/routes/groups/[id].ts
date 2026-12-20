@@ -1,14 +1,21 @@
 import { computed, createForm, For, html, signal, type RouteContext } from 'finewire';
 import { balances, format, parseAmount, settle, type Expense, type Group } from '../../money';
+import { ask } from '../../ask';
 import { groups, store } from '../../store';
 import { newId } from '../../sync';
 
-function view(group: () => Group) {
+function view(group: () => Group, leave: () => void) {
   const { id, name, members } = group();
   const nameOf = (memberId: string) => members.find((m) => m.id === memberId)?.name ?? '?';
   const expenses = () => group().expenses;
   const balance = () => balances(group());
   const newestFirst = computed(() => [...expenses()].reverse());
+
+  const remove = async () => {
+    if (!(await ask(`Delete the group "${name}" and all its expenses, for everyone? This can't be undone.`))) return;
+    leave();
+    store.change(`groups/${id}`, 'DELETE');
+  };
 
   const tabs = ['Balances', 'Add expense', 'History'] as const;
   const tab = signal<(typeof tabs)[number]>('Balances');
@@ -17,6 +24,10 @@ function view(group: () => Group) {
 
   const addExpense = (fields: Omit<Expense, 'id' | 'date'>) =>
     store.change(`groups/${id}/expenses`, 'POST', { ...fields, id: newId(), date: new Date().toISOString() });
+  const saveExpense = (expense: Expense) => store.change(`groups/${id}/expenses/${expense.id}`, 'PUT', expense);
+  // the entry being corrected; the same form adds and edits
+  const editing = signal<Expense | null>(null);
+  const isPayment = () => !!editing()?.payment;
 
   const form = createForm({
     description: { value: '', validators: [(c) => !!c.value.trim() || 'Enter a description'] },
@@ -30,15 +41,38 @@ function view(group: () => Group) {
   const toggle = (memberId: string) =>
     splitWith.update((list) => (list.includes(memberId) ? list.filter((x) => x !== memberId) : [...list, memberId]));
 
-  const add = ({ description, amount, paidBy }: { description: string; amount: string; paidBy: string }) => {
-    addExpense({ description: description.trim(), amount: parseAmount(amount), paidBy, splitWith: splitWith(), payment: false });
+  const fill = (e: Expense | null) => {
+    editing.set(e);
     form.reset();
-    form.fields.paidBy.set(paidBy);
-    tab.set('Balances');
+    splitWith.set(e ? e.splitWith : members.map((m) => m.id));
+    if (!e) return;
+    form.fields.description.set(e.description);
+    form.fields.amount.set(format(e.amount));
+    form.fields.paidBy.set(e.paidBy);
+    tab.set('Add expense');
+  };
+
+  const submit = ({ description, amount, paidBy }: { description: string; amount: string; paidBy: string }) => {
+    const fields = { description: description.trim(), amount: parseAmount(amount), paidBy, splitWith: splitWith() };
+    const old = editing();
+    if (old) {
+      const { deleted: _, ...kept } = old; // saving must not undo a delete made meanwhile
+      saveExpense({ ...kept, ...fields });
+      fill(null);
+      tab.set('History');
+    } else {
+      addExpense({ ...fields, payment: false });
+      fill(null);
+      form.fields.paidBy.set(paidBy);
+      tab.set('Balances');
+    }
   };
 
   return html`
-    <h1>${name}</h1>
+    <div class="title">
+      <h1>${name}</h1>
+      <button type="button" class="ghost danger" onclick=${remove}>Delete group</button>
+    </div>
     <div class="tabs" role="group" aria-label="Group sections">
       ${tabs.map((t) => html`<button type="button" aria-pressed=${() => String(tab() === t)} onclick=${() => tab.set(t)}>${t}</button>`)}
     </div>
@@ -72,22 +106,23 @@ function view(group: () => Group) {
 
     <div ?hidden=${away('Add expense')}>
     <section class="card">
-    <h2>Add expense</h2>
-    <form onsubmit=${form.submit(add)} novalidate>
-      <label>Description <input formControl=${form.fields.description} maxlength="100" /></label>
+    <h2>${() => (!editing() ? 'Add expense' : isPayment() ? 'Edit payment' : 'Edit expense')}</h2>
+    <form onsubmit=${form.submit(submit)} novalidate>
+      <label ?hidden=${isPayment}>Description <input formControl=${form.fields.description} maxlength="100" /></label>
       <p class="error" role="alert">${() => form.error('description')}</p>
       <label>Amount <input formControl=${form.fields.amount} inputmode="decimal" /></label>
       <p class="error" role="alert">${() => form.error('amount')}</p>
-      <label>Paid by
+      <label ?hidden=${isPayment}>Paid by
         <select formControl=${form.fields.paidBy}>
           ${members.map((m) => html`<option value=${m.id}>${m.name}</option>`)}
         </select>
       </label>
-      <fieldset class="chips">
+      <fieldset class="chips" ?hidden=${isPayment}>
         <legend>Split equally between</legend>
         ${members.map((m) => html`<label class="check"><input type="checkbox" checked=${() => splitWith().includes(m.id)} onchange=${() => toggle(m.id)} /> ${m.name}</label>`)}
       </fieldset>
-      <button disabled=${() => !splitWith().length}>Add expense</button>
+      <button disabled=${() => !splitWith().length}>${() => (editing() ? 'Save changes' : 'Add expense')}</button>
+      <button type="button" class="ghost" ?hidden=${() => !editing()} onclick=${() => (fill(null), tab.set('History'))}>Cancel</button>
     </form>
     </section>
     </div>
@@ -97,13 +132,20 @@ function view(group: () => Group) {
     <h2>History</h2>
     ${() => (expenses().length ? null : html`<p class="muted">No expenses yet.</p>`)}
     <ul class="rows">
-      ${For(newestFirst, (e) => e.id, (e) => html`<li>
+      ${/* an entry is drawn once per key, so the key has to change when its content does */ ''}
+      ${For(newestFirst, (e) => JSON.stringify(e), (e) => {
+        const label = `${e.description} ${format(e.amount)}`;
+        return html`<li class=${e.deleted ? 'deleted' : ''}>
         <span class="grow">${e.payment ? `${nameOf(e.paidBy)} paid ${nameOf(e.splitWith[0])}` : `${e.description}, paid by ${nameOf(e.paidBy)}`}
-        <small>${new Date(e.date).toLocaleDateString()}${e.payment ? '' : `, split: ${e.splitWith.map(nameOf).join(', ')}`}</small></span>
+        <small>${e.deleted ? 'Deleted. ' : ''}${new Date(e.date).toLocaleDateString()}${e.payment ? '' : `, split: ${e.splitWith.map(nameOf).join(', ')}`}</small></span>
         <strong>${format(e.amount)}</strong>
-        <button class="ghost danger" aria-label=${`Delete ${e.description} ${format(e.amount)}`}
-          onclick=${() => confirm('Delete this entry?') && store.change(`groups/${id}/expenses/${e.id}`, 'DELETE')}>Delete</button>
-      </li>`)}
+        ${e.deleted
+          ? html`<button type="button" class="ghost" aria-label=${`Restore ${label}`} onclick=${() => saveExpense({ ...e, deleted: false })}>Restore</button>`
+          : html`<button type="button" class="ghost" aria-label=${`Edit ${label}`} onclick=${() => fill(e)}>Edit</button>
+            <button type="button" class="ghost danger" aria-label=${`Delete ${label}`}
+              onclick=${async () => (await ask('Delete this entry? You can restore it from History.')) && store.change(`groups/${id}/expenses/${e.id}`, 'DELETE')}>Delete</button>`}
+      </li>`;
+      })}
     </ul>
     </section>
     </div>
@@ -116,7 +158,10 @@ export default (ctx: RouteContext) => {
   const shown = computed(() => (find(ctx.params().id) ? [ctx.params().id] : []));
 
   return html`
-    <div>${For(shown, (id) => id, (id) => view(computed(() => find(id)!)))}</div>
+    <div>${For(shown, (id) => id, (id) => {
+      let last = find(id)!; // the view may read once more while a deleted group is leaving
+      return view(computed(() => (last = find(id) ?? last)), () => ctx.navigate('/'));
+    })}</div>
     ${() => (shown().length ? null : html`<p>This group isn't on this device yet.</p>`)}
   `;
 };

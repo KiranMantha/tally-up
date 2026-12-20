@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { api } from '../api/index.ts';
 import { fileStore } from '../file-store.ts';
 import { balances, parseAmount, settle } from '../src/money.ts';
-import { createStore } from '../src/sync.ts';
+import { apply, createStore } from '../src/sync.ts';
 
 test('uneven split stays exact and settles to zero', () => {
   const members = ['a', 'b', 'c'].map((id) => ({ id, name: id }));
@@ -50,9 +50,20 @@ test('api saves to the json file and rejects bad input', async (t) => {
   const [, all] = await call('groups');
   assert.equal(all.length, 1);
   assert.equal(all[0].expenses.length, 1);
-  const [, after] = await call(`groups/${group.id}/expenses/e1`, 'DELETE');
-  assert.equal(after.expenses.length, 0);
+  const one = `groups/${group.id}/expenses/e1`;
+  const [, after] = await call(one, 'DELETE');
+  assert.equal(after.expenses[0].deleted, true);
+  assert.equal(balances(after).get('a'), 0);
+  const [, edited] = await call(one, 'PUT', { ...expense, amount: 900 });
+  assert.deepEqual([edited.expenses[0].amount, edited.expenses[0].deleted], [900, true]);
+  const [, restored] = await call(one, 'PUT', { ...expense, deleted: false });
+  assert.equal(balances(restored).get('a'), 250);
+  assert.equal((await call(one, 'PUT', { ...expense, amount: -1 }))[0], 400);
+  assert.equal((await call(`groups/${group.id}/expenses/nope`, 'PUT', expense))[0], 404);
   assert.equal((await call('groups/nope'))[0], 404);
+  assert.equal((await call('groups/g1', 'DELETE'))[0], 200);
+  assert.equal((await call('groups/g1', 'DELETE'))[0], 200); // a retry
+  assert.deepEqual((await call('groups'))[1], []);
 });
 
 test('changes made offline are kept and sent once the server is back', async (t) => {
@@ -80,6 +91,22 @@ test('changes made offline are kept and sent once the server is back', async (t)
   assert.equal(store.read().outbox.length, 0);
   assert.equal(server.length, 1);
   assert.equal(store.read().groups.length, 1);
+});
+
+test('deleting a group removes it on this device', () => {
+  const group = { id: 'g1', name: 'Trip', members: [], expenses: [] };
+  assert.deepEqual(apply([group], { id: 'o', path: 'groups/g1', method: 'DELETE' }), []);
+});
+
+test('edit, delete and restore apply on this device', () => {
+  const expense = { id: 'e1', amount: 1 };
+  const path = 'groups/g1/expenses/e1';
+  const run = (groups, method, body) => apply(groups, { id: 'o', path, method, body });
+  let groups = [{ id: 'g1', expenses: [expense] }];
+  groups = run(groups, 'DELETE');
+  assert.equal(groups[0].expenses[0].deleted, true);
+  groups = run(groups, 'PUT', { ...expense, amount: 2, deleted: false });
+  assert.deepEqual(groups[0].expenses, [{ id: 'e1', amount: 2, deleted: false }]);
 });
 
 test('a save that collides with another is redone, not lost', async (t) => {

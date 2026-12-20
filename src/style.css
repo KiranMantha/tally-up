@@ -121,6 +121,11 @@ ul {
   flex: 1;
   min-width: 0;
 }
+.rows li.deleted .grow,
+.rows li.deleted > strong {
+  text-decoration: line-through;
+  color: var(--muted);
+}
 .grow small {
   display: block;
 }
@@ -236,4 +241,30 @@ form .error:empty {
 }
 .gets {
   color: var(--accent);
+}
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.title h1 {
+  min-width: 0;
+}
+dialog {
+  color: inherit;
+  width: min(360px, calc(100% - 32px));
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: #0008;
+}
+dialog p {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

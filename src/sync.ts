@@ -1,6 +1,6 @@
 import type { Expense, Group } from './money';
 
-export type Op = { id: string; path: string } & ({ method: 'POST'; body: Group | Expense } | { method: 'DELETE' });
+export type Op = { id: string; path: string } & ({ method: 'POST' | 'PUT'; body: Group | Expense } | { method: 'DELETE' });
 export type State = { groups: Group[]; outbox: Op[] };
 
 // works on plain http too, unlike crypto.randomUUID
@@ -13,9 +13,12 @@ export function apply(groups: Group[], op: Op): Group[] {
     const group = (op as { body: Group }).body;
     return groups.some((g) => g.id === group.id) ? groups : [...groups, group];
   }
+  if (op.method === 'DELETE' && !expenseId) return groups.filter((g) => g.id !== groupId);
   return groups.map((g) => {
     if (g.id !== groupId) return g;
-    if (op.method === 'DELETE') return { ...g, expenses: g.expenses.filter((e) => e.id !== expenseId) };
+    const change = (to: Partial<Expense>) => ({ ...g, expenses: g.expenses.map((e) => (e.id === expenseId ? { ...e, ...to } : e)) });
+    if (op.method === 'DELETE') return change({ deleted: true });
+    if (op.method === 'PUT') return change(op.body as Expense);
     const expense = op.body as Expense;
     return g.expenses.some((e) => e.id === expense.id) ? g : { ...g, expenses: [...g.expenses, expense] };
   });
@@ -47,7 +50,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>, onCha
     running = true;
     try {
       for (let op; (op = read().outbox[0]); ) {
-        const res = await call(op.path, op.method, op.method === 'POST' ? op.body : undefined);
+        const res = await call(op.path, op.method, op.method === 'DELETE' ? undefined : op.body);
         if (!res.ok) {
           // only a clear refusal drops a change; anything else is retried later
           if (![400, 404, 413].includes(res.status)) throw new Error('retry');
@@ -72,7 +75,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>, onCha
     if (online && read().outbox.length) await sync();
   }
 
-  function change(path: string, method: 'POST' | 'DELETE', body?: Group | Expense) {
+  function change(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: Group | Expense) {
     const state = read();
     const op = { id: newId(), path, method, body } as Op;
     write({ groups: apply(state.groups, op), outbox: [...state.outbox, op] });
