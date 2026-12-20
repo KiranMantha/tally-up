@@ -1,0 +1,22 @@
+{
+  "name": "tally-up",
+  "description": "Offline-first app to split group expenses and settle up",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "finewire": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.5"
+  }
+}

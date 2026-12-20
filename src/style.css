@@ -1,0 +1,239 @@
+:root {
+  color-scheme: light dark;
+  font: 16px/1.5 system-ui, sans-serif;
+  --bg: light-dark(#f3f5f7, #101418);
+  --card: light-dark(#fff, #1a2027);
+  --line: light-dark(#e2e7ec, #2b343e);
+  --text: light-dark(#17202a, #e8edf2);
+  --muted: light-dark(#5d6b78, #9aa8b5);
+  --accent: light-dark(#0b7a5f, #2bc49b);
+  --on-accent: light-dark(#fff, #06241c);
+  --danger: light-dark(#c0392b, #ff7b6e);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+header {
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+nav,
+#root > :not(header) {
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 0 16px;
+}
+nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 12px;
+}
+.brand {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--accent);
+  text-decoration: none;
+}
+.pill {
+  font-size: 0.8rem;
+  padding: 2px 10px;
+  border-radius: 99px;
+  color: var(--accent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.pill.warn {
+  color: light-dark(#8a5a00, #f0b84a);
+}
+main {
+  display: block;
+  padding-block: 8px 48px !important;
+}
+h1 {
+  font-size: 1.75rem;
+  margin: 16px 0;
+}
+h2 {
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 1px 3px #0000000d;
+  min-width: 0;
+}
+.stack {
+  display: grid;
+  gap: 16px;
+}
+[hidden] {
+  display: none !important;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.tabs button {
+  white-space: nowrap;
+  padding-inline: 6px;
+  flex: 1;
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+}
+.tabs button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rows li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.rows li + li {
+  border-top: 1px solid var(--line);
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.grow small {
+  display: block;
+}
+small,
+.muted {
+  color: var(--muted);
+}
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.group {
+  display: grid;
+  gap: 8px;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.group:hover {
+  border-color: var(--accent);
+}
+form {
+  display: grid;
+  gap: 12px;
+}
+label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  min-width: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button {
+  cursor: pointer;
+  font-weight: 600;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+button:hover {
+  filter: brightness(1.08);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.ghost {
+  background: none;
+  color: var(--accent);
+  border-color: var(--line);
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+button.danger {
+  color: var(--danger);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.chips legend {
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 6px;
+}
+.chips .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  font-weight: 400;
+}
+.chips .check:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+.error {
+  color: var(--danger);
+  margin: 0;
+}
+.error:empty,
+form .error:empty {
+  display: none;
+}
+.owes {
+  color: var(--danger);
+}
+.gets {
+  color: var(--accent);
+}
