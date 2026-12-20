@@ -1,6 +1,7 @@
 import type { Expense, Group } from './money';
 
-export type Op = { id: string; path: string } & ({ method: 'POST' | 'PUT'; body: Group | Expense } | { method: 'DELETE' });
+export type Op = { id: string; path: string } & ({ method: 'POST' | 'PUT'; body: Group | Expense | Rename } | { method: 'DELETE' });
+type Rename = Pick<Group, 'name'>;
 export type State = { groups: Group[]; outbox: Op[] };
 
 // works on plain http too, unlike crypto.randomUUID
@@ -16,6 +17,7 @@ export function apply(groups: Group[], op: Op): Group[] {
   if (op.method === 'DELETE' && !expenseId) return groups.filter((g) => g.id !== groupId);
   return groups.map((g) => {
     if (g.id !== groupId) return g;
+    if (op.method === 'PUT' && !expenseId) return { ...g, name: (op.body as Rename).name };
     const change = (to: Partial<Expense>) => ({ ...g, expenses: g.expenses.map((e) => (e.id === expenseId ? { ...e, ...to } : e)) });
     if (op.method === 'DELETE') return change({ deleted: true });
     if (op.method === 'PUT') return change(op.body as Expense);
@@ -75,7 +77,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>, onCha
     if (online && read().outbox.length) await sync();
   }
 
-  function change(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: Group | Expense) {
+  function change(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: Group | Expense | Rename) {
     const state = read();
     const op = { id: newId(), path, method, body } as Op;
     write({ groups: apply(state.groups, op), outbox: [...state.outbox, op] });

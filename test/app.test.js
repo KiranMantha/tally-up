@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { api } from '../api/index.ts';
 import { fileStore } from '../file-store.ts';
-import { balances, parseAmount, settle } from '../src/money.ts';
+import { balances, format, parseAmount, settle } from '../src/money.ts';
 import { apply, createStore } from '../src/sync.ts';
 
 test('uneven split stays exact and settles to zero', () => {
@@ -20,6 +20,9 @@ test('uneven split stays exact and settles to zero', () => {
   assert.deepEqual([...balance.values()], [0, 0, 0]);
   assert.equal(parseAmount('19.99'), 1999);
   assert.equal(parseAmount('-1'), 0);
+  assert.equal(format(123456789), '12,34,567.89');
+  assert.equal(parseAmount(format(123456789)), 123456789);
+  assert.equal(parseAmount('12,50'), 0);
 });
 
 test('api saves to the json file and rejects bad input', async (t) => {
@@ -61,6 +64,8 @@ test('api saves to the json file and rejects bad input', async (t) => {
   assert.equal((await call(one, 'PUT', { ...expense, amount: -1 }))[0], 400);
   assert.equal((await call(`groups/${group.id}/expenses/nope`, 'PUT', expense))[0], 404);
   assert.equal((await call('groups/nope'))[0], 404);
+  assert.equal((await call('groups/g1', 'PUT', { name: ' Goa ' }))[1].name, 'Goa');
+  assert.equal((await call('groups/g1', 'PUT', { name: ' ' }))[0], 400);
   assert.equal((await call('groups/g1', 'DELETE'))[0], 200);
   assert.equal((await call('groups/g1', 'DELETE'))[0], 200); // a retry
   assert.deepEqual((await call('groups'))[1], []);
@@ -103,6 +108,7 @@ test('edit, delete and restore apply on this device', () => {
   const path = 'groups/g1/expenses/e1';
   const run = (groups, method, body) => apply(groups, { id: 'o', path, method, body });
   let groups = [{ id: 'g1', expenses: [expense] }];
+  assert.equal(apply(groups, { id: 'o', path: 'groups/g1', method: 'PUT', body: { name: 'Goa' } })[0].name, 'Goa');
   groups = run(groups, 'DELETE');
   assert.equal(groups[0].expenses[0].deleted, true);
   groups = run(groups, 'PUT', { ...expense, amount: 2, deleted: false });

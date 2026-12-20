@@ -3,9 +3,12 @@ export type Expense = { id: string; description: string; amount: number; paidBy:
 export type Group = { id: string; name: string; members: Member[]; expenses: Expense[] };
 
 // All amounts are integer cents.
-export const format = (cents: number) => (cents / 100).toFixed(2);
+const numbers = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const format = (cents: number) => numbers.format(cents / 100);
 
-export const parseAmount = (input: string) => (/^\d+(\.\d{1,2})?$/.test(input.trim()) ? Math.round(Number(input) * 100) : 0);
+// commas are optional; the last group needs three digits, so "12,50" is not read as 1250
+export const parseAmount = (input: string) =>
+  /^(\d+|\d{1,3}(,\d{2,3})*,\d{3})(\.\d{1,2})?$/.test(input.trim()) ? Math.round(Number(input.replaceAll(',', '')) * 100) : 0;
 
 /** Positive: the group owes this member. Negative: the member owes. Always sums to zero. */
 export function balances({ members, expenses }: Group): Map<string, number> {

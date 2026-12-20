@@ -1,18 +1,23 @@
 import { computed, createForm, For, html, signal, type RouteContext } from 'finewire';
 import { balances, format, parseAmount, settle, type Expense, type Group } from '../../money';
-import { ask } from '../../ask';
+import { ask, askText } from '../../ask';
 import { groups, store } from '../../store';
 import { newId } from '../../sync';
 
 function view(group: () => Group, leave: () => void) {
-  const { id, name, members } = group();
+  const { id, members } = group();
   const nameOf = (memberId: string) => members.find((m) => m.id === memberId)?.name ?? '?';
   const expenses = () => group().expenses;
   const balance = () => balances(group());
   const newestFirst = computed(() => [...expenses()].reverse());
 
+  const rename = async () => {
+    const name = await askText('Group name', group().name);
+    if (name && name !== group().name) store.change(`groups/${id}`, 'PUT', { name });
+  };
+
   const remove = async () => {
-    if (!(await ask(`Delete the group "${name}" and all its expenses, for everyone? This can't be undone.`))) return;
+    if (!(await ask(`Delete the group "${group().name}" and all its expenses, for everyone? This can't be undone.`))) return;
     leave();
     store.change(`groups/${id}`, 'DELETE');
   };
@@ -70,8 +75,11 @@ function view(group: () => Group, leave: () => void) {
 
   return html`
     <div class="title">
-      <h1>${name}</h1>
-      <button type="button" class="ghost danger" onclick=${remove}>Delete group</button>
+      <h1>${() => group().name}</h1>
+      <div class="actions">
+        <button type="button" class="ghost" onclick=${rename}>Rename</button>
+        <button type="button" class="ghost danger" onclick=${remove}>Delete group</button>
+      </div>
     </div>
     <div class="tabs" role="group" aria-label="Group sections">
       ${tabs.map((t) => html`<button type="button" aria-pressed=${() => String(tab() === t)} onclick=${() => tab.set(t)}>${t}</button>`)}

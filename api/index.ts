@@ -96,6 +96,10 @@ export function api(storage: Storage) {
 
       if (route === 'GET groups') return send(200, await storage.list());
       if (route === 'GET groups/:g') return send(200, ((await storage.get(groupId)) ?? fail(404, 'Group not found')).group);
+      if (route === 'PUT groups/:g') {
+        const name = text(body.name);
+        return send(200, await update(groupId, (group) => ({ ...group, name })));
+      }
       if (route === 'DELETE groups/:g') {
         await storage.delete(groupId);
         return send(200, {});
