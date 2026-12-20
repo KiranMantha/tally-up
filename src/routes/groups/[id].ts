@@ -65,10 +65,11 @@ function view(group: () => Group, leave: () => void) {
     if (name) store.change(`groups/${id}/members`, 'POST', { id: newId(), name });
   };
 
-  const fill = (e: Expense | null) => {
+  // whatever is left undefined goes back to its starting value
+  const fill = (e: Expense | null, paidBy = e?.paidBy) => {
     editing.set(e);
     const split = members().map((m) => ({ id: m.id, included: e?.splitWith.includes(m.id) ?? true }));
-    form.reset(e ? { description: e.description, amount: format(e.amount), paidBy: e.paidBy, split } : { split });
+    form.reset({ description: e?.description, amount: e ? format(e.amount) : undefined, paidBy, split });
     if (e) tab.set('Add expense');
   };
 
@@ -83,8 +84,7 @@ function view(group: () => Group, leave: () => void) {
       tab.set('History');
     } else {
       addExpense({ ...fields, payment: false });
-      fill(null);
-      form.fields.paidBy.set(paidBy);
+      fill(null, paidBy); // the same person often pays next
       tab.set('Balances');
     }
   };
