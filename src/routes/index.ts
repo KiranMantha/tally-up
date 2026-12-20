@@ -29,9 +29,9 @@ export default (ctx: RouteContext) => {
     <h1>Your groups</h1>
     ${() => (groups().length ? null : html`<p class="muted">No groups yet. Create one below to start splitting.</p>`)}
     <ul class="groups">
-      ${For(groups, (g) => `${g.id} ${g.name} ${g.members.length}`, (g) => html`<li><a class="card group" href=${`/groups/${g.id}`}>
-        <strong>${g.name}</strong>
-        <small>${g.members.map((m) => m.name).join(', ')}</small>
+      ${For(groups, (g) => g.id, ({ id }, _i, g) => html`<li><a class="card group" href=${`/groups/${id}`}>
+        <strong>${() => g().name}</strong>
+        <small>${() => g().members.map((m) => m.name).join(', ')}</small>
       </a></li>`)}
     </ul>
     <section class="card">

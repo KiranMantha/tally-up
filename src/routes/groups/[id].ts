@@ -1,4 +1,4 @@
-import { computed, createForm, For, html, signal, type RouteContext } from 'finewire';
+import { computed, createForm, effect, fieldArray, For, html, signal, untracked, type RouteContext } from 'finewire';
 import { balances, format, parseAmount, settle, type Expense, type Group } from '../../money';
 import { ask, askText } from '../../ask';
 import { groups, store } from '../../store';
@@ -42,14 +42,22 @@ function view(group: () => Group, leave: () => void) {
       validators: [(c) => (parseAmount(c.value) > 0 && parseAmount(c.value) <= 1e11) || 'Enter an amount like 12.50'],
     },
     paidBy: members()[0].id,
+    split: fieldArray(
+      { id: '', included: true },
+      {
+        value: members().map((m) => ({ id: m.id })),
+        validators: [(c) => c.value.some((r) => r.included) || 'Choose who to split with'],
+      },
+    ),
   });
-  // null: everyone, including people added later
-  const chosen = signal<string[] | null>(null);
-  const splitWith = () => chosen() ?? members().map((m) => m.id);
-  const toggle = (memberId: string) => {
-    const list = splitWith();
-    chosen.set(list.includes(memberId) ? list.filter((x) => x !== memberId) : [...list, memberId]);
-  };
+  // someone who joins while the page is open needs a row; they are left out of an entry being edited
+  effect(() => {
+    const all = members();
+    untracked(() => {
+      const have = new Set(form.fields.split.rows().map((r) => r.fields.id()));
+      for (const m of all) if (!have.has(m.id)) form.fields.split.push({ id: m.id, included: !editing() });
+    });
+  });
 
   const addMember = async () => {
     const taken = (name: string) => members().some((m) => m.name.toLowerCase() === name.toLowerCase());
@@ -59,17 +67,14 @@ function view(group: () => Group, leave: () => void) {
 
   const fill = (e: Expense | null) => {
     editing.set(e);
-    form.reset();
-    chosen.set(e ? e.splitWith : null);
-    if (!e) return;
-    form.fields.description.set(e.description);
-    form.fields.amount.set(format(e.amount));
-    form.fields.paidBy.set(e.paidBy);
-    tab.set('Add expense');
+    const split = members().map((m) => ({ id: m.id, included: e?.splitWith.includes(m.id) ?? true }));
+    form.reset(e ? { description: e.description, amount: format(e.amount), paidBy: e.paidBy, split } : { split });
+    if (e) tab.set('Add expense');
   };
 
-  const submit = ({ description, amount, paidBy }: { description: string; amount: string; paidBy: string }) => {
-    const fields = { description: description.trim(), amount: parseAmount(amount), paidBy, splitWith: splitWith() };
+  const submit = ({ description, amount, paidBy, split }: ReturnType<typeof form.values>) => {
+    const splitWith = split.filter((r) => r.included).map((r) => r.id);
+    const fields = { description: description.trim(), amount: parseAmount(amount), paidBy, splitWith };
     const old = editing();
     if (old) {
       const { deleted: _, ...kept } = old; // saving must not undo a delete made meanwhile
@@ -139,9 +144,10 @@ function view(group: () => Group, leave: () => void) {
       </label>
       <fieldset class="chips" ?hidden=${isPayment}>
         <legend>Split equally between</legend>
-        ${For(members, (m) => m.id, (m) => html`<label class="check"><input type="checkbox" checked=${() => splitWith().includes(m.id)} onchange=${() => toggle(m.id)} /> ${m.name}</label>`)}
+        ${For(form.fields.split.rows, (row) => row, (row) => html`<label class="check"><input type="checkbox" formControl=${row.fields.included} /> ${nameOf(row.fields.id())}</label>`)}
       </fieldset>
-      <button disabled=${() => !splitWith().length}>${() => (editing() ? 'Save changes' : 'Add expense')}</button>
+      <p class="error" role="alert">${() => form.error('split')}</p>
+      <button>${() => (editing() ? 'Save changes' : 'Add expense')}</button>
       <button type="button" class="ghost" ?hidden=${() => !editing()} onclick=${() => (fill(null), tab.set('History'))}>Cancel</button>
     </form>
     </section>
@@ -152,18 +158,19 @@ function view(group: () => Group, leave: () => void) {
     <h2>History</h2>
     ${() => (expenses().length ? null : html`<p class="muted">No expenses yet.</p>`)}
     <ul class="rows">
-      ${/* an entry is drawn once per key, so the key has to change when its content does */ ''}
-      ${For(newestFirst, (e) => JSON.stringify(e), (e) => {
-        const label = `${e.description} ${format(e.amount)}`;
-        return html`<li class=${e.deleted ? 'deleted' : ''}>
-        <span class="grow">${e.payment ? `${nameOf(e.paidBy)} paid ${nameOf(e.splitWith[0])}` : `${e.description}, paid by ${nameOf(e.paidBy)}`}
-        <small>${e.deleted ? 'Deleted. ' : ''}${new Date(e.date).toLocaleDateString()}${e.payment ? '' : `, split: ${e.splitWith.map(nameOf).join(', ')}`}</small></span>
-        <strong>${format(e.amount)}</strong>
-        ${e.deleted
-          ? html`<button type="button" class="ghost" aria-label=${`Restore ${label}`} onclick=${() => saveExpense({ ...e, deleted: false })}>Restore</button>`
-          : html`<button type="button" class="ghost" aria-label=${`Edit ${label}`} onclick=${() => fill(e)}>Edit</button>
-            <button type="button" class="ghost danger" aria-label=${`Delete ${label}`}
-              onclick=${async () => (await ask('Delete this entry? You can restore it from History.')) && store.change(`groups/${id}/expenses/${e.id}`, 'DELETE')}>Delete</button>`}
+      ${For(newestFirst, (e) => e.id, (_first, _i, e) => {
+        const label = () => `${e().description} ${format(e().amount)}`;
+        // computed, so the buttons are only replaced (and lose focus) when this flips
+        const deleted = computed(() => !!e().deleted);
+        return html`<li class=${() => (deleted() ? 'deleted' : '')}>
+        <span class="grow">${() => (e().payment ? `${nameOf(e().paidBy)} paid ${nameOf(e().splitWith[0])}` : `${e().description}, paid by ${nameOf(e().paidBy)}`)}
+        <small>${() => `${deleted() ? 'Deleted. ' : ''}${new Date(e().date).toLocaleDateString()}${e().payment ? '' : `, split: ${e().splitWith.map(nameOf).join(', ')}`}`}</small></span>
+        <strong>${() => format(e().amount)}</strong>
+        ${() => (deleted()
+          ? html`<button type="button" class="ghost" aria-label=${() => `Restore ${label()}`} onclick=${() => saveExpense({ ...e(), deleted: false })}>Restore</button>`
+          : html`<button type="button" class="ghost" aria-label=${() => `Edit ${label()}`} onclick=${() => fill(e())}>Edit</button>
+            <button type="button" class="ghost danger" aria-label=${() => `Delete ${label()}`}
+              onclick=${async () => (await ask('Delete this entry? You can restore it from History.')) && store.change(`groups/${id}/expenses/${e().id}`, 'DELETE')}>Delete</button>`)}
       </li>`;
       })}
     </ul>
