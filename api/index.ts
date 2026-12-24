@@ -1,6 +1,6 @@
 // The whole backend: a Vercel function. It exists because the Blob token must never reach the browser.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { BlobPreconditionFailedError, del, get, list, put } from '@vercel/blob';
+import { BlobNotFoundError, BlobPreconditionFailedError, del, get, head, list, put } from '@vercel/blob';
 import type { Expense, Group } from '../src/money';
 
 export type Storage = {
@@ -150,11 +150,20 @@ export function api(storage: Storage) {
 const DIR = 'splitwise/';
 
 async function read(pathname: string): Promise<Found | null> {
+  // the etag must come from the metadata API: that is what put({ ifMatch }) compares against.
+  // Read it before the content: if the group changes in between, the write then fails and retries.
+  let etag: string;
+  try {
+    etag = (await head(pathname)).etag;
+  } catch (error) {
+    if (error instanceof BlobNotFoundError) return null;
+    throw error;
+  }
   const blob = await get(pathname, { access: 'public', useCache: false });
   if (!blob) return null;
   // failing loudly matters: an empty answer would wipe the copy on people's devices
   if (blob.statusCode !== 200) throw new Error(`Blob read failed: ${blob.statusCode}`);
-  return { group: (await new Response(blob.stream).json()) as Group, etag: blob.blob.etag };
+  return { group: (await new Response(blob.stream).json()) as Group, etag };
 }
 
 const blobStore: Storage = {
