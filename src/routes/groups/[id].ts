@@ -41,6 +41,8 @@ function view(group: () => Group, leave: () => void) {
   const editing = signal<Expense | null>(null);
   const isPayment = () => !!editing()?.payment;
 
+  const onBehalf = signal(''); // paid for one person alone: they owe the payer in full, so there is no split
+  let payer = () => ''; // set once the form exists; the split check below needs it
   const form = createForm({
     description: { value: '', validators: [(c) => !!c.value.trim() || 'Enter a description'] },
     amount: {
@@ -53,10 +55,13 @@ function view(group: () => Group, leave: () => void) {
       { id: '', included: true },
       {
         value: members().map((m) => ({ id: m.id })),
-        validators: [(c) => c.value.some((r) => r.included) || 'Choose who to split with'],
+        validators: [(c) => !!onBehalf() || c.value.some((r) => r.included && r.id !== payer()) || 'Choose someone other than the payer'],
       },
     ),
   });
+  payer = form.fields.paidBy;
+  const others = computed(() => members().filter((m) => m.id !== payer()));
+  effect(() => void (onBehalf() === payer() && onBehalf.set('')));
   // someone who joins while the page is open needs a row; they are left out of an entry being edited
   effect(() => {
     const all = members();
@@ -75,13 +80,14 @@ function view(group: () => Group, leave: () => void) {
   // whatever is left undefined goes back to its starting value
   const fill = (e: Expense | null, paidBy = e?.paidBy) => {
     editing.set(e);
+    onBehalf.set('');
     const split = members().map((m) => ({ id: m.id, included: e?.splitWith.includes(m.id) ?? true }));
     form.reset({ description: e?.description, amount: e ? format(e.amount) : undefined, paidBy, date: e ? day(e.date) : undefined, split });
     if (e) tab.set('Add expense');
   };
 
   const submit = ({ description, amount, paidBy, date, split }: ReturnType<typeof form.values>) => {
-    const splitWith = split.filter((r) => r.included).map((r) => r.id);
+    const splitWith = onBehalf() ? [onBehalf()] : split.filter((r) => r.included).map((r) => r.id);
     const fields = { description: description.trim(), amount: parseAmount(amount), paidBy, splitWith };
     const old = editing();
     if (old) {
@@ -150,7 +156,13 @@ function view(group: () => Group, leave: () => void) {
           ${For(members, (m) => m.id, (m) => html`<option value=${m.id}>${m.name}</option>`)}
         </select>
       </label>
-      <fieldset class="chips" ?hidden=${isPayment}>
+      <label ?hidden=${isPayment}>Paid on behalf of
+        <select formControl=${onBehalf}>
+          <option value="">No one, split between the people below</option>
+          ${For(others, (m) => m.id, (m) => html`<option value=${m.id}>${m.name}</option>`)}
+        </select>
+      </label>
+      <fieldset class="chips" ?hidden=${() => isPayment() || !!onBehalf()}>
         <legend>Split equally between</legend>
         ${For(form.fields.split.rows, (row) => row, (row) => html`<label class="check"><input type="checkbox" formControl=${row.fields.included} /> ${nameOf(row.fields.id())}</label>`)}
       </fieldset>
