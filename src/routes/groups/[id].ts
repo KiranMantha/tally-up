@@ -28,8 +28,14 @@ function view(group: () => Group, leave: () => void) {
   // panels are hidden, not removed, so a half-typed expense survives a tab switch
   const away = (name: (typeof tabs)[number]) => () => tab() !== name;
 
-  const addExpense = (fields: Omit<Expense, 'id' | 'date'>) =>
-    store.change(`groups/${id}/expenses`, 'POST', { ...fields, id: newId(), date: new Date().toISOString() });
+  // the date input holds a local YYYY-MM-DD; an entry without one is dated now
+  const day = (iso: string) => new Date(iso).toLocaleDateString('sv-SE');
+  const addExpense = (fields: Omit<Expense, 'id' | 'date'>, date = '') =>
+    store.change(`groups/${id}/expenses`, 'POST', {
+      ...fields,
+      id: newId(),
+      date: date ? new Date(`${date}T12:00`).toISOString() : new Date().toISOString(),
+    });
   const saveExpense = (expense: Expense) => store.change(`groups/${id}/expenses/${expense.id}`, 'PUT', expense);
   // the entry being corrected; the same form adds and edits
   const editing = signal<Expense | null>(null);
@@ -42,6 +48,7 @@ function view(group: () => Group, leave: () => void) {
       validators: [(c) => (parseAmount(c.value) > 0 && parseAmount(c.value) <= 1e11) || 'Enter an amount like 12.50'],
     },
     paidBy: members()[0].id,
+    date: '',
     split: fieldArray(
       { id: '', included: true },
       {
@@ -69,21 +76,21 @@ function view(group: () => Group, leave: () => void) {
   const fill = (e: Expense | null, paidBy = e?.paidBy) => {
     editing.set(e);
     const split = members().map((m) => ({ id: m.id, included: e?.splitWith.includes(m.id) ?? true }));
-    form.reset({ description: e?.description, amount: e ? format(e.amount) : undefined, paidBy, split });
+    form.reset({ description: e?.description, amount: e ? format(e.amount) : undefined, paidBy, date: e ? day(e.date) : undefined, split });
     if (e) tab.set('Add expense');
   };
 
-  const submit = ({ description, amount, paidBy, split }: ReturnType<typeof form.values>) => {
+  const submit = ({ description, amount, paidBy, date, split }: ReturnType<typeof form.values>) => {
     const splitWith = split.filter((r) => r.included).map((r) => r.id);
     const fields = { description: description.trim(), amount: parseAmount(amount), paidBy, splitWith };
     const old = editing();
     if (old) {
       const { deleted: _, ...kept } = old; // saving must not undo a delete made meanwhile
-      saveExpense({ ...kept, ...fields });
+      saveExpense({ ...kept, ...fields, date: !date || date === day(old.date) ? old.date : new Date(`${date}T12:00`).toISOString() });
       fill(null);
       tab.set('History');
     } else {
-      addExpense({ ...fields, payment: false });
+      addExpense({ ...fields, payment: false }, date);
       fill(null, paidBy); // the same person often pays next
       tab.set('Balances');
     }
@@ -137,6 +144,7 @@ function view(group: () => Group, leave: () => void) {
       <p class="error" role="alert">${() => form.error('description')}</p>
       <label>Amount <input formControl=${form.fields.amount} inputmode="decimal" /></label>
       <p class="error" role="alert">${() => form.error('amount')}</p>
+      <label>Date (optional) <input type="date" formControl=${form.fields.date} /></label>
       <label ?hidden=${isPayment}>Paid by
         <select formControl=${form.fields.paidBy}>
           ${For(members, (m) => m.id, (m) => html`<option value=${m.id}>${m.name}</option>`)}
