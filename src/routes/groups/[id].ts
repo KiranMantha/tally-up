@@ -201,7 +201,7 @@ function view(group: () => Group, leave: () => void) {
             const label = () => `${e().description} ${format(e().amount)}`;
             // computed, so the buttons are only replaced (and lose focus) when this flips
             const deleted = computed(() => !!e().deleted);
-            const note = () => (deleted() ? 'Deleted, not in the total' : e().payment ? 'Payment, not in the total' : e().splitWith.length === 1 ? `${nameOf(e().paidBy)} paid for ${nameOf(e().splitWith[0])}` : `${nameOf(e().paidBy)} paid, split ${e().splitWith.length} ways`);
+            const note = () => (deleted() ? 'Deleted, not in the total' : e().payment ? 'Payment, not in the total' : `Split: ${e().splitWith.map(nameOf).join(', ')}`);
             return html`<li class=${() => (deleted() ? 'deleted' : '')}>
             <span class="grow">${() => (e().payment ? `${nameOf(e().paidBy)} paid ${nameOf(e().splitWith[0])}` : e().description)}
             <small>${note}</small></span>
