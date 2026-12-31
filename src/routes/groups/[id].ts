@@ -191,20 +191,20 @@ function view(group: () => Group, leave: () => void) {
     </div>
 
     <div ?hidden=${away('History')}>
-    <section class="card">
-    <h2>History</h2>
+    <section class="history">
     ${() => (expenses().length ? null : html`<p class="muted">No expenses yet.</p>`)}
     ${For(days, (d) => d.key, (_d, _i, d) => html`
-      <div class="day">
-        <div class="day-head"><span>${() => dayLabel(d().key)}</span><span>${() => `Total ${format(dayTotal(d().items))}`}</span></div>
+      <section class="card day">
+        <header class="day-head"><span>${() => dayLabel(d().key)}</span><span>${() => format(dayTotal(d().items))}</span></header>
         <ul class="rows">
           ${For(() => d().items, (e) => e.id, (_first, _i, e) => {
             const label = () => `${e().description} ${format(e().amount)}`;
             // computed, so the buttons are only replaced (and lose focus) when this flips
             const deleted = computed(() => !!e().deleted);
+            const note = () => (deleted() ? 'Deleted, not in the total' : e().payment ? 'Payment, not in the total' : e().splitWith.length === 1 ? `${nameOf(e().paidBy)} paid for ${nameOf(e().splitWith[0])}` : `${nameOf(e().paidBy)} paid, split ${e().splitWith.length} ways`);
             return html`<li class=${() => (deleted() ? 'deleted' : '')}>
-            <span class="grow">${() => (e().payment ? `${nameOf(e().paidBy)} paid ${nameOf(e().splitWith[0])}` : `${e().description}, paid by ${nameOf(e().paidBy)}`)}
-            <small>${() => (deleted() ? 'Deleted, not counted in the total' : e().payment ? 'Payment, not counted in the total' : `Split: ${e().splitWith.map(nameOf).join(', ')}`)}</small></span>
+            <span class="grow">${() => (e().payment ? `${nameOf(e().paidBy)} paid ${nameOf(e().splitWith[0])}` : e().description)}
+            <small>${note}</small></span>
             <strong>${() => format(e().amount)}</strong>
             ${() => (deleted()
               ? html`<button type="button" class="ghost" aria-label=${() => `Restore ${label()}`} onclick=${() => saveExpense({ ...e(), deleted: false })}>Restore</button>`
@@ -214,7 +214,7 @@ function view(group: () => Group, leave: () => void) {
           </li>`;
           })}
         </ul>
-      </div>`)}
+      </section>`)}
     </section>
     </div>
   `;
