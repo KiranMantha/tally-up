@@ -201,10 +201,13 @@ function view(group: () => Group, leave: () => void) {
             const label = () => `${e().description} ${format(e().amount)}`;
             // computed, so the buttons are only replaced (and lose focus) when this flips
             const deleted = computed(() => !!e().deleted);
-            const note = () => (deleted() ? 'Deleted, not in the total' : e().payment ? 'Payment, not in the total' : `Split: ${e().splitWith.map(nameOf).join(', ')}`);
+            const details = () =>
+              deleted() ? html`<small>Deleted, not in the total</small>`
+              : e().payment ? html`<small>Payment, not in the total</small>`
+              : html`<small>Paid by: ${nameOf(e().paidBy)}</small><small>Split: ${e().splitWith.map(nameOf).join(', ')}</small>`;
             return html`<li class=${() => (deleted() ? 'deleted' : '')}>
             <span class="grow">${() => (e().payment ? `${nameOf(e().paidBy)} paid ${nameOf(e().splitWith[0])}` : e().description)}
-            <small>${note}</small></span>
+            ${details}</span>
             <strong>${() => format(e().amount)}</strong>
             ${() => (deleted()
               ? html`<button type="button" class="ghost" aria-label=${() => `Restore ${label()}`} onclick=${() => saveExpense({ ...e(), deleted: false })}>Restore</button>`
