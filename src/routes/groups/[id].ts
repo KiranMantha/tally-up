@@ -4,13 +4,23 @@ import { ask, askText } from '../../ask';
 import { groups, store } from '../../store';
 import { newId } from '../../sync';
 
+// "Thu, 31 Dec" for a local YYYY-MM-DD
+const dayLabel = (key: string) => {
+  const date = new Date(`${key}T12:00`);
+  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short' });
+  const rest = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return `${weekday}, ${rest}`;
+};
+
+// payments and deleted entries are shown but not counted
+const dayTotal = (items: Expense[]) => items.filter((e) => !e.payment && !e.deleted).reduce((sum, e) => sum + e.amount, 0);
+
 function view(group: () => Group, leave: () => void) {
   const { id } = group();
   const members = () => group().members; // people can join while the page is open
   const nameOf = (memberId: string) => members().find((m) => m.id === memberId)?.name ?? '?';
   const expenses = () => group().expenses;
   const balance = () => balances(group());
-  const newestFirst = computed(() => [...expenses()].reverse());
 
   const rename = async () => {
     const name = await askText('Group name', group().name);
@@ -102,6 +112,13 @@ function view(group: () => Group, leave: () => void) {
     }
   };
 
+  // one entry per local day, newest day first; entries keep their newest-first order within a day
+  const days = computed(() => {
+    const byDay = new Map<string, Expense[]>();
+    for (const e of [...expenses()].reverse()) byDay.set(day(e.date), [...(byDay.get(day(e.date)) ?? []), e]);
+    return [...byDay].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0)).map(([key, items]) => ({ key, items }));
+  });
+
   return html`
     <div class="title">
       <h1>${() => group().name}</h1>
@@ -177,23 +194,27 @@ function view(group: () => Group, leave: () => void) {
     <section class="card">
     <h2>History</h2>
     ${() => (expenses().length ? null : html`<p class="muted">No expenses yet.</p>`)}
-    <ul class="rows">
-      ${For(newestFirst, (e) => e.id, (_first, _i, e) => {
-        const label = () => `${e().description} ${format(e().amount)}`;
-        // computed, so the buttons are only replaced (and lose focus) when this flips
-        const deleted = computed(() => !!e().deleted);
-        return html`<li class=${() => (deleted() ? 'deleted' : '')}>
-        <span class="grow">${() => (e().payment ? `${nameOf(e().paidBy)} paid ${nameOf(e().splitWith[0])}` : `${e().description}, paid by ${nameOf(e().paidBy)}`)}
-        <small>${() => `${deleted() ? 'Deleted. ' : ''}${new Date(e().date).toLocaleDateString()}${e().payment ? '' : `, split: ${e().splitWith.map(nameOf).join(', ')}`}`}</small></span>
-        <strong>${() => format(e().amount)}</strong>
-        ${() => (deleted()
-          ? html`<button type="button" class="ghost" aria-label=${() => `Restore ${label()}`} onclick=${() => saveExpense({ ...e(), deleted: false })}>Restore</button>`
-          : html`<button type="button" class="ghost" aria-label=${() => `Edit ${label()}`} onclick=${() => fill(e())}>Edit</button>
-            <button type="button" class="ghost danger" aria-label=${() => `Delete ${label()}`}
-              onclick=${async () => (await ask('Delete this entry? You can restore it from History.')) && store.change(`groups/${id}/expenses/${e().id}`, 'DELETE')}>Delete</button>`)}
-      </li>`;
-      })}
-    </ul>
+    ${For(days, (d) => d.key, (_d, _i, d) => html`
+      <div class="day">
+        <div class="day-head"><span>${() => dayLabel(d().key)}</span><span>${() => `Total ${format(dayTotal(d().items))}`}</span></div>
+        <ul class="rows">
+          ${For(() => d().items, (e) => e.id, (_first, _i, e) => {
+            const label = () => `${e().description} ${format(e().amount)}`;
+            // computed, so the buttons are only replaced (and lose focus) when this flips
+            const deleted = computed(() => !!e().deleted);
+            return html`<li class=${() => (deleted() ? 'deleted' : '')}>
+            <span class="grow">${() => (e().payment ? `${nameOf(e().paidBy)} paid ${nameOf(e().splitWith[0])}` : `${e().description}, paid by ${nameOf(e().paidBy)}`)}
+            <small>${() => (deleted() ? 'Deleted, not counted in the total' : e().payment ? 'Payment, not counted in the total' : `Split: ${e().splitWith.map(nameOf).join(', ')}`)}</small></span>
+            <strong>${() => format(e().amount)}</strong>
+            ${() => (deleted()
+              ? html`<button type="button" class="ghost" aria-label=${() => `Restore ${label()}`} onclick=${() => saveExpense({ ...e(), deleted: false })}>Restore</button>`
+              : html`<button type="button" class="ghost" aria-label=${() => `Edit ${label()}`} onclick=${() => fill(e())}>Edit</button>
+                <button type="button" class="ghost danger" aria-label=${() => `Delete ${label()}`}
+                  onclick=${async () => (await ask('Delete this entry? You can restore it from History.')) && store.change(`groups/${id}/expenses/${e().id}`, 'DELETE')}>Delete</button>`)}
+          </li>`;
+          })}
+        </ul>
+      </div>`)}
     </section>
     </div>
   `;
