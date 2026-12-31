@@ -121,6 +121,22 @@ ul {
   flex: 1;
   min-width: 0;
 }
+.day + .day {
+  margin-top: 12px;
+}
+.day-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.day-head span:last-child {
+  color: var(--muted);
+  font-weight: 400;
+}
 .rows li.deleted .grow,
 .rows li.deleted > strong {
   text-decoration: line-through;
